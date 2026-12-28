@@ -1,11 +1,227 @@
 <!DOCTYPE html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Rafael Albuquerque (rafaqueque)</title>
-  </head>
-  <body>
-    🧁
-  </body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rafael Albuquerque (rafaqueque)</title>
+<style>
+  :root { color-scheme: light; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #f4f1e8;
+    color: #146b42;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.1rem;
+    min-height: 100svh;
+    padding: 1rem;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    overflow: hidden;
+  }
+  #art {
+    margin: 0;
+    font: inherit;
+    font-size: clamp(13px, 4.6vw, 24px);
+    line-height: 1.08;
+    white-space: pre;
+    text-align: left;
+    cursor: pointer;
+  }
+  #status {
+    font-size: clamp(12px, 3.4vw, 15px);
+    letter-spacing: 0.08em;
+    text-align: center;
+    min-height: 1.4em;
+    white-space: nowrap;
+  }
+  #hint {
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    opacity: 0.55;
+    text-transform: uppercase;
+  }
+</style>
+</head>
+<body>
+  <pre id="art" role="img" aria-label="An ASCII cupcake thinking"></pre>
+  <div id="status" aria-hidden="true">thinking...</div>
+  <div id="hint" aria-hidden="true">tap to boop</div>
+<script>
+(function () {
+  var W = 25, H = 22;
+  var art = document.getElementById('art');
+  var statusEl = document.getElementById('status');
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function blank() {
+    var g = [];
+    for (var r = 0; r < H; r++) {
+      var row = [];
+      for (var c = 0; c < W; c++) row.push(' ');
+      g.push(row);
+    }
+    return g;
+  }
+  function put(g, r, c, s) {
+    for (var i = 0; i < s.length; i++) {
+      var x = c + i;
+      if (r >= 0 && r < H && x >= 0 && x < W) g[r][x] = s[i];
+    }
+  }
+
+  function draw(g, o) {
+    var cx = 12, dy = o.bob ? 1 : 0;
+    // thought bubble
+    put(g, 0, 9, '.-~~~-.');
+    put(g, 1, 8, '(   ' + o.spin + '   )');
+    put(g, 2, 9, "'-~~~-'");
+    put(g, 3, 13, 'o');
+    put(g, 4, 12, 'o');
+    // cherry
+    put(g, 5 + dy, cx, o.boop ? '*' : '@');
+    // frosting
+    var f = 6 + dy;
+    put(g, f + 0, cx - 5, '.-~~~~~~~-.');
+    put(g, f + 1, cx - 7, ".'"); put(g, f + 1, cx + 5, "'.");
+    put(g, f + 1, cx - 3, '.-~~~-.');
+    put(g, f + 2, cx - 8, '/'); put(g, f + 2, cx + 8, '\\');
+    put(g, f + 2, cx - 4, '/'); put(g, f + 2, cx + 4, '\\');
+    put(g, f + 3, cx - 9, '|'); put(g, f + 3, cx + 9, '|');
+    put(g, f + 3, cx - 4, '|'); put(g, f + 3, cx + 4, '|');
+    put(g, f + 3, cx - 2 + o.look, o.eyes[0]);
+    put(g, f + 3, cx + 2 + o.look, o.eyes[1]);
+    put(g, f + 4, cx - 9, '|'); put(g, f + 4, cx + 9, '|');
+    put(g, f + 4, cx - 4, '|'); put(g, f + 4, cx + 4, '|');
+    put(g, f + 4, cx, o.mouth);
+    put(g, f + 5, cx - 8, '\\'); put(g, f + 5, cx + 8, '/');
+    put(g, f + 5, cx - 4, '\\'); put(g, f + 5, cx + 4, '/');
+    put(g, f + 6, cx - 7, ".'"); put(g, f + 6, cx + 5, "'.");
+    put(g, f + 6, cx - 3, "'-...-'");
+    put(g, f + 7, cx - 5, "'-.......-'");
+    // wrapper
+    var w = f + 8;
+    put(g, w + 0, cx - 8, '.-~~~~~~~~~~~~~-.');
+    put(g, w + 1, cx - 9, '/'); put(g, w + 1, cx + 9, '\\');
+    put(g, w + 2, cx - 9, '|'); put(g, w + 2, cx + 9, '|');
+    put(g, w + 3, cx - 8, '|'); put(g, w + 3, cx + 8, '|');
+    put(g, w + 4, cx - 8, '|'); put(g, w + 4, cx + 8, '|');
+    put(g, w + 5, cx - 7, '\\'); put(g, w + 5, cx + 7, '/');
+    put(g, w + 6, cx - 6, "'-~~~~~~~~~~~-'");
+    var off = o.wiggle ? 1 : 0;
+    for (var i = 0; i < 4; i++) {
+      for (var c = 6 + off; c <= 18; c += 2) put(g, w + 1 + i, c, '|');
+    }
+    for (var c2 = 7 - off; c2 <= 17 + off; c2 += 2) put(g, w + 5, c2, '|');
+    // sparkles
+    if (o.sparkles) {
+      for (var s = 0; s < o.sparkles.length; s++) {
+        var sp = o.sparkles[s];
+        if (sp.ch !== ' ') put(g, sp.r, sp.c, sp.ch);
+      }
+    }
+  }
+
+  function render(o) {
+    var g = blank();
+    draw(g, o);
+    var out = '';
+    for (var r = 0; r < H; r++) out += g[r].join('') + (r < H - 1 ? '\n' : '');
+    art.textContent = out;
+  }
+
+  var SPIN = ['|', '/', '-', '\\'];
+  var SPOTS = [
+    { r: 9,  c: 1,  phase: 0 },
+    { r: 12, c: 23, phase: 2 },
+    { r: 16, c: 23, phase: 4 }
+  ];
+  var TWINKLE = [' ', '·', '+', '*', '+', '·'];
+  var PHRASES = [
+    'thinking',
+    'thinking',
+    'thinking about sprinkles',
+    'thinking',
+    'hmm, butter?',
+    'thinking',
+    'thinking',
+    'is it done yet?',
+    'thinking',
+    'thinking about frosting'
+  ];
+  var PHRASE_MS = 3600;
+  var boopUntil = 0;
+
+  function frame(t) {
+    var boop = t < boopUntil;
+    var o = {
+      bob: boop ? 0 : ((t % 1500) < 180 ? 1 : 0),
+      look: 0,
+      eyes: ['o', 'o'],
+      mouth: '_',
+      spin: SPIN[Math.floor(t / 140) % 4],
+      wiggle: Math.floor(t / 260) % 2 === 0,
+      boop: boop,
+      sparkles: []
+    };
+
+    if (boop) {
+      o.eyes = ['^', '^'];
+      o.mouth = 'D';
+    } else {
+      var lookCycle = Math.floor(t / 2600) % 4;
+      if (lookCycle === 1) o.look = -1;
+      else if (lookCycle === 3) o.look = 1;
+      if ((t % 3400) < 130) o.eyes = ['-', '-'];
+    }
+
+    for (var i = 0; i < SPOTS.length; i++) {
+      var sp = SPOTS[i];
+      var idx = Math.floor(t / 180 + sp.phase) % TWINKLE.length;
+      o.sparkles.push({ r: sp.r, c: sp.c, ch: TWINKLE[idx] });
+    }
+
+    render(o);
+
+    var phraseIdx = Math.floor(t / PHRASE_MS) % PHRASES.length;
+    var dots = boop ? Math.floor((t - (boopUntil - 700)) / 160) % 4 : Math.floor((t % PHRASE_MS) / 320) % 4;
+    var text = boop ? 'boop!' : PHRASES[phraseIdx];
+    statusEl.textContent = text + '.'.repeat(dots);
+  }
+
+  function loop(t) {
+    frame(t);
+    requestAnimationFrame(loop);
+  }
+
+  function boop() {
+    boopUntil = performance.now() + 700;
+    if (reduce) {
+      render({ bob: 0, look: 0, eyes: ['^', '^'], mouth: 'D', spin: '-', wiggle: false, boop: true, sparkles: [] });
+      statusEl.textContent = 'boop!';
+      setTimeout(function () {
+        render({ bob: 0, look: 0, eyes: ['o', 'o'], mouth: '_', spin: '|', wiggle: false, boop: false, sparkles: [] });
+        statusEl.textContent = 'thinking...';
+      }, 700);
+    }
+  }
+
+  window.addEventListener('pointerdown', boop);
+  window.addEventListener('keydown', function (e) {
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); boop(); }
+  });
+
+  if (reduce) {
+    render({ bob: 0, look: 0, eyes: ['o', 'o'], mouth: '_', spin: '|', wiggle: false, boop: false, sparkles: [] });
+    statusEl.textContent = 'thinking...';
+  } else {
+    requestAnimationFrame(loop);
+  }
+})();
+</script>
+</body>
 </html>
