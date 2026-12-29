@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>orbit — experiments</title>
+<style>
+  :root { color-scheme: light; }
+  body {
+    margin: 0;
+    background: #f4f1e8;
+    color: #146b42;
+    font: 11px ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    user-select: none;
+    -webkit-tap-highlight-color: transparent;
+  }
+  canvas {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    touch-action: pinch-zoom;
+    cursor: grab;
+  }
+  canvas:active { cursor: grabbing; }
+  button, a {
+    padding: 0;
+    font: inherit;
+    background: none;
+    border: 0;
+    color: inherit;
+    cursor: pointer;
+    min-width: 44px;
+    line-height: 44px;
+    text-decoration: none;
+  }
+  #back, #pause, #hint {
+    text-transform: uppercase;
+    letter-spacing: 0.1em;
+    opacity: 0.75;
+  }
+  #back, #pause { position: fixed; top: 0; }
+  #back { left: 1rem; }
+  #pause { right: 1rem; }
+  #back:hover, #pause:hover, #back:focus-visible, #pause:focus-visible { opacity: 1; }
+  footer {
+    position: fixed;
+    bottom: clamp(16px, 5svh, 64px);
+    width: 100%;
+    text-align: center;
+    pointer-events: none;
+  }
+  footer button { font-size: 17px; pointer-events: auto; }
+  footer button:hover { background: rgba(20, 107, 66, 0.06); }
+  #name {
+    display: inline-block;
+    min-width: 10ch;
+    letter-spacing: 0.12em;
+    font-size: 16px;
+  }
+  #hint { margin-top: 4px; }
+  #hint span::before { content: "click"; }
+  @media (pointer: coarse) { #hint span::before { content: "tap"; } }
+  @media (max-height: 480px) {
+    footer { bottom: 8px; }
+    #hint { margin-top: 0; font-size: 10px; }
+  }
+  @media (prefers-reduced-motion: reduce) { #pause { display: none; } }
+</style>
+</head>
+<body>
+  <canvas role="img" aria-label="Orbit. A rotating ASCII planet with rings and two moons. Use the arrow keys to tilt, Space to visit another world, and P to pause."></canvas>
+  <a id="back" href="/experiments/">← experiments</a>
+  <button id="pause" aria-keyshortcuts="P">pause</button>
+  <footer>
+    <button id="prev" aria-label="Previous planet">←</button>
+    <span id="name" aria-live="polite"></span>
+    <button id="next" aria-label="Next planet">→</button>
+    <div id="hint">drag to tilt · <span></span> to warp</div>
+  </footer>
+<script>
+(() => {
+  const canvas = document.querySelector('canvas');
+  const ctx = canvas.getContext('2d');
+  const atlas = document.createElement('canvas');
+  const ink = atlas.getContext('2d');
+  const pause = document.querySelector('#pause');
+  const label = document.querySelector('#name');
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const { sin, cos, sqrt, abs, min, max, round, PI } = Math;
+  const glyphs = " .':-~=+*oxO%M#@|";
+  const worlds = [
+    { name: 'vesper', roll: -0.47, tilt: 0.31, rings: [1.34, 1.53, 1.60, 1.67, 1.74, 1.93, 2.06] },
+    { name: 'pelagos', roll: 0.54, tilt: -0.47, rings: [1.49, 1.56, 1.94] },
+    { name: 'cinder', roll: -1.03, tilt: 0.48, rings: [1.27, 1.46, 1.66, 1.86, 2.06] }
+  ];
+  let world = 0, time = 0, roll = 0, tilt = 0, warp = 0;
+  let drag, velocity = 0;
+  let cols, rows, cw, ch, cx, cy, grid, previous, stars, margin, free;
+
+  // Cache the type at device resolution. Every stamp occupies one whole cell.
+  function resize() {
+    const w = canvas.clientWidth, h = canvas.clientHeight;
+    const scale = min(devicePixelRatio, 2);
+    const size = max(6, min(11, w / 126), w / 150, h / 144);
+    cw = Math.ceil(size * 0.61 * scale);
+    ch = Math.ceil(size * scale);
+    cols = Math.floor(w * scale / cw);
+    rows = Math.floor(h * scale / ch);
+    canvas.width = cols * cw;
+    canvas.height = rows * ch;
+    cx = (cols - 1) / 2;
+    cy = (rows - 1) / 2 - 16 * scale / ch;
+    margin = Math.ceil(44 * scale / ch);
+    free = canvas.height - min(170, h * 0.35) * scale;
+    grid = new Uint8Array(cols * rows);
+    previous = new Uint8Array(grid.length);
+    atlas.width = glyphs.length * cw;
+    atlas.height = ch;
+    ink.font = 'bold ' + ch + 'px ' + getComputedStyle(document.body).fontFamily;
+    ink.textAlign = 'center';
+    ink.textBaseline = 'middle';
+    ink.fillStyle = '#146b42';
+    for (let i = 1; i < glyphs.length; i++) {
+      ink.globalAlpha = min(1, 0.36 + i * 0.06);
+      ink.fillText(glyphs[i], (i + 0.5) * cw, ch / 2, cw);
+    }
+    stars = Array.from({ length: Math.ceil(grid.length / 76) }, () => ({
+      x: Math.random() * cols - cx, y: Math.random() * rows - cy,
+      phase: Math.random() * 2 * PI
+    }));
+  }
+
+  function put(x, y, value) {
+    if (x >= 0 && x < cols && y >= 0 && y < rows) grid[y * cols + x] = value;
+  }
+
+  function sky() {
+    stars.forEach(({x, y, phase}, i) => {
+      const light = sin(time * 1.7 + phase);
+      const zoom = 1 + warp * (0.25 + phase * 0.2);
+      const col = round(cx + x * zoom), row = round(cy + y * zoom);
+      if (row < margin || (row > rows - 2.5*margin && abs(col - cx)*cw < 3*margin*ch)) return;
+      if (warp) {
+        const length = max(abs(x), abs(y)) * warp * 0.65;
+        for (let j = 1; j < length; j++) {
+          const t = j / length;
+          put(round(col - x * t * warp * 0.65), round(row - y * t * warp * 0.65), t < 0.3 ? 7 : 2);
+        }
+      }
+      put(col, row, i % 7 ? (light > 0.6 ? 3 : 1) : (light > 0 ? 8 : 7));
+      if (i % 23 === 0 && light > -0.7) {
+        put(col, row, 8);
+        put(col - 1, row, 4);
+        put(col + 1, row, 4);
+        put(col, row - 1, 16);
+        put(col, row + 1, 16);
+      }
+    });
+  }
+
+  // Sample the weather in rotating planet coordinates, continuous across the seam.
+  function surface(x, y, z) {
+    const a = sin(6*x + 3*z + sin(9*y));
+    const b = sin(11*y - 5*x + 4*a + 3*z);
+    const swirl = sin(17*z + 13*x + 5*b + time * 0.4);
+    if (world === 0) {
+      const belt = y * 24 + 0.9*a + 0.35*b;
+      return 2.6*sin(belt) + 1.4*sin(3*belt + a) + 0.7*swirl;
+    }
+    if (world === 1) {
+      const land = sin(5*z - 4*y + a) + a + 0.52*b + 0.22*swirl;
+      return land > 0 ? 3 + b : land > -0.28 ? -5 : -2 + swirl;
+    }
+    const fissure = abs(sin(5*y + 4*z + 1.7*a + 0.45*b));
+    return fissure < 0.14 ? -9 : 1.8 + 2.5*b + swirl;
+  }
+
+  function sphere(px, py, r, moon, ca, sa, s, c) {
+    if (r < cw / 2) return;
+    const cs = cos(time * 0.37), sn = sin(time * 0.37);
+    const rings = worlds[world].rings;
+    const inner = rings[0], outer = rings[rings.length-1];
+    const dx = cw / r, dy = ch / r;
+    for (let row = max(0, Math.ceil(py - 1/dy)); row <= min(rows-1, py + 1/dy); row++) {
+      const y = (row - py) * dy;
+      const width = sqrt(1 - y*y) / dx;
+      for (let col = Math.ceil(px - width); col <= px + width; col++) {
+        const x = (col - px) * dx;
+        const z = sqrt(max(0, 1 - x*x - y*y));
+        const sun = -0.74*x - 0.56*y + 0.37*z;
+        let tone = 14.5 - 10.5*max(0, sun + 0.06) - 2*(1-z);
+        if (moon) {
+          tone += 2*sin(12*x + sin(8*y)) - 1;
+        } else {
+          const u = x*ca + y*sa;
+          const v = y*ca - x*sa;
+          // Leave a sliver of paper along both edges of the foreground rings.
+          const near = s*sqrt(inner*inner - u*u);
+          const far = s*sqrt(outer*outer - u*u);
+          if (v > min(near, far) - 1.35*dy && v < max(near, far) + 1.35*dy) {
+            put(col, row, 0);
+            continue;
+          }
+          const lat = v*c - z*s, depth = v*s + z*c;
+          tone += surface(u*cs - depth*sn, lat, u*sn + depth*cs);
+          if (abs(lat) < 0.08 && lat*s < 0) tone += 2;
+          if (z < 0.23) tone = 8 + 6*z;
+        }
+        put(col, row, max(2, min(15, round(tone))));
+      }
+    }
+  }
+
+  function draw() {
+    grid.fill(0);
+    sky();
+    const planet = worlds[world];
+    const portrait = canvas.width < canvas.height;
+    const angle = planet.roll * (portrait ? 1.3 : 1) + roll + 0.075*sin(time * 0.3);
+    const elevation = planet.tilt + tilt + 0.085*sin(time * 0.45);
+    const s = sin(elevation), c = cos(elevation);
+    const ca = cos(angle), sa = sin(angle);
+    // Fit the projected ring ellipse while reserving space for the moons.
+    const width = sqrt(ca*ca + s*s*sa*sa);
+    const height = sqrt(sa*sa + s*s*ca*ca);
+    const radius = min(canvas.width / max(3.75, 4.45*width),
+                       free / max(2.7, 4.4*height)) * (1 - warp);
+
+    // Sweep each orbit in two halves so the globe hides the far side.
+    for (const front of [false, true]) {
+      if (front) sphere(cx, cy, radius, false, ca, sa, s, c);
+      planet.rings.forEach((distance, band) => {
+        const r = radius * distance;
+        const count = Math.ceil(PI * r * 2 / cw);
+        for (let i = 0; i < count; i++) {
+          const t = (front ? 0 : PI) + PI*i/count;
+          const x = r*cos(t), y = r*s*sin(t);
+          const col = round(cx + (x*ca - y*sa)/cw);
+          const row = round(cy + (x*sa + y*ca)/ch);
+          const dust = sin(11*t - time * 5 + band) + sin(37*t - time*11 + 3*band);
+          const base = band === 0 || band === planet.rings.length-1 ? 5 : 11;
+          put(col, row, round(base + 2*dust));
+        }
+      });
+
+      for (let i = 0; i < 2; i++) {
+        const phase = i ? 0.7 + time*0.52 : 3.74 + time*0.26;
+        if ((sin(phase) > 0) !== front) continue;
+        const x = (i ? 1.31 : 1.67)*cos(phase);
+        const y = (i ? 1.12 : 1.34)*sin(phase);
+        const a = angle + (i ? 0.82 : 0.61);
+        sphere(cx + radius*(x*cos(a) - y*sin(a))/cw,
+               cy + min(radius, free / 3.48)*(x*sin(a) + y*cos(a))/ch, radius*(i ? 0.115 : 0.165), true);
+      }
+    }
+
+    // The sky and most of the globe stay in the same cells between frames.
+    for (let i = 0; i < grid.length; i++) {
+      const glyph = grid[i];
+      if (glyph === previous[i]) continue;
+      const x = (i % cols)*cw, y = Math.floor(i / cols)*ch;
+      if (previous[i]) ctx.clearRect(x, y, cw, ch);
+      if (glyph) ctx.drawImage(atlas, glyph*cw, 0, cw, ch, x, y, cw, ch);
+    }
+    previous.set(grid);
+  }
+
+  let paused = false, frame, last, destination = null, elapsed = 0;
+  function arrive() {
+    world = destination;
+    destination = null;
+    label.textContent = worlds[world].name;
+    roll = tilt = time = velocity = 0;
+  }
+
+  function travel(step) {
+    destination = ((destination ?? world) + step + worlds.length) % worlds.length;
+    if (paused || reduce.matches) {
+      arrive();
+      draw();
+    } else if (elapsed > 0.45) {
+      // Reverse an unfinished arrival without jumping back to full size.
+      elapsed = 0.9 - elapsed;
+    }
+  }
+
+  function animate(now) {
+    const dt = last ? min((now - last) / 1000, 0.05) : 0;
+    last = now;
+    time += dt;
+    if (!drag && velocity) {
+      roll += velocity * dt;
+      velocity *= Math.exp(-4 * dt);
+      if (abs(velocity) < 0.01) velocity = 0;
+    }
+    if (destination !== null || warp) {
+      elapsed += dt;
+      if (elapsed >= 0.45 && destination !== null) arrive();
+      if (elapsed >= 0.9) elapsed = 0;
+      warp = sin(PI * elapsed / 0.9) ** 2;
+    }
+    draw();
+    frame = requestAnimationFrame(animate);
+  }
+
+  function motion() {
+    cancelAnimationFrame(frame);
+    last = warp = elapsed = velocity = 0;
+    if (destination !== null) arrive();
+    pause.textContent = paused ? 'play' : 'pause';
+    draw();
+    if (!paused && !reduce.matches) frame = requestAnimationFrame(animate);
+  }
+
+  function rotate(x, y) {
+    roll += x;
+    const base = worlds[world].tilt;
+    tilt = max(-1.48, min(1.48, base + tilt + y)) - base;
+    if (paused || reduce.matches) draw();
+  }
+
+  canvas.onpointerdown = e => {
+    if (!e.isPrimary || e.button !== 0) return;
+    canvas.setPointerCapture(e.pointerId);
+    velocity = 0;
+    drag = { x: e.clientX, y: e.clientY, at: e.timeStamp, moved: false };
+  };
+  canvas.onpointermove = e => {
+    if (!drag || !e.isPrimary) return;
+    const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+    if (!drag.moved && dx*dx + dy*dy < 25) return;
+    drag.moved = true;
+    const speed = 4 / min(innerWidth, innerHeight);
+    rotate(dx * speed, dy * speed);
+    const rate = dx * speed * 1000 / max(8, e.timeStamp - drag.at);
+    velocity = max(-5, min(5, rate));
+    drag.at = e.timeStamp;
+    drag.x = e.clientX;
+    drag.y = e.clientY;
+  };
+  canvas.onpointerup = e => {
+    if (!e.isPrimary || !drag) return;
+    if (!drag.moved) travel(1);
+    if (e.timeStamp - drag.at > 80) velocity = 0;
+    drag = null;
+  };
+  canvas.onpointercancel = e => {
+    if (!e.isPrimary) return;
+    drag = null;
+    velocity = 0;
+  };
+  document.querySelector('#prev').onclick = () => travel(-1);
+  document.querySelector('#next').onclick = () => travel(1);
+  pause.onclick = () => { paused = !paused; motion(); };
+  window.addEventListener('keydown', e => {
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    switch (e.key) {
+      case 'ArrowLeft': rotate(-0.1, 0); break;
+      case 'ArrowRight': rotate(0.1, 0); break;
+      case 'ArrowUp': rotate(0, -0.1); break;
+      case 'ArrowDown': rotate(0, 0.1); break;
+      case ' ':
+        if (e.target.tagName === 'BUTTON' || e.repeat) return;
+        travel(1);
+        break;
+      case 'p': if (!reduce.matches && !e.repeat) pause.click(); break;
+      default: return;
+    }
+    e.preventDefault();
+  });
+  label.textContent = worlds[world].name;
+  window.addEventListener('resize', () => { resize(); draw(); });
+  reduce.addEventListener('change', motion);
+  resize();
+  motion();
+})();
+</script>
+</body>
+</html>
