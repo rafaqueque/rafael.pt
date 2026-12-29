@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>experiments — Rafael Albuquerque</title>
+<style>
+  :root { color-scheme: light; }
+  html, body { min-height: 100%; margin: 0; }
+  body {
+    background: #f4f1e8;
+    color: #146b42;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: 100svh;
+    padding: 2rem 1rem;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+  }
+  main { width: 100%; max-width: 34rem; }
+  h1 {
+    font-size: clamp(18px, 5vw, 24px);
+    font-weight: normal;
+    letter-spacing: 0.08em;
+    margin: 0 0 1.5rem;
+  }
+  ul { list-style: none; margin: 0; padding: 0; }
+  li { margin: 0 0 0.9rem; }
+  a.item {
+    display: block;
+    color: inherit;
+    text-decoration: none;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid rgba(20, 107, 66, 0.35);
+    border-radius: 4px;
+    transition: background 120ms ease, border-color 120ms ease;
+  }
+  a.item:hover, a.item:focus-visible {
+    background: rgba(20, 107, 66, 0.08);
+    border-color: #146b42;
+    outline: none;
+  }
+  .name { font-size: 15px; letter-spacing: 0.04em; }
+  .name::before { content: "> "; opacity: 0.5; }
+  .desc { font-size: 12px; opacity: 0.65; margin-top: 0.25rem; padding-left: 1.1em; }
+  footer {
+    margin-top: 2rem;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    opacity: 0.55;
+  }
+  footer a { color: inherit; }
+</style>
+</head>
+<body>
+  <main>
+    <h1>experiments</h1>
+    <ul>
+      <li>
+        <a class="item" href="/experiments/creature/">
+          <div class="name">creature</div>
+          <div class="desc">a small blob that watches your cursor. tap to boop.</div>
+        </a>
+      </li>
+    </ul>
+    <footer><a href="/">← rafael.pt</a></footer>
+  </main>
+</body>
+</html>

@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>creature — experiments</title>
+<style>
+  :root { color-scheme: light; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: #f4f1e8;
+    color: #146b42;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 1.1rem;
+    min-height: 100svh;
+    padding: 1rem;
+    box-sizing: border-box;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+    overflow: hidden;
+  }
+  #art {
+    margin: 0;
+    font: inherit;
+    font-size: clamp(12px, 4.2vw, 22px);
+    line-height: 1.08;
+    white-space: pre;
+    text-align: left;
+    cursor: pointer;
+  }
+  #status {
+    font-size: clamp(12px, 3.4vw, 15px);
+    letter-spacing: 0.08em;
+    text-align: center;
+    min-height: 1.4em;
+    white-space: nowrap;
+  }
+  #hint {
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    opacity: 0.55;
+    text-transform: uppercase;
+  }
+  #back {
+    position: fixed;
+    top: 1rem;
+    left: 1rem;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: inherit;
+    text-decoration: none;
+    opacity: 0.55;
+  }
+  #back:hover, #back:focus-visible { opacity: 1; }
+</style>
+</head>
+<body>
+  <a id="back" href="/experiments/">← experiments</a>
+  <pre id="art" role="img" aria-label="An ASCII blob creature"></pre>
+  <div id="status" aria-hidden="true">watching...</div>
+  <div id="hint" aria-hidden="true">tap to boop</div>
+<script>
+(function () {
+  var W = 27, H = 14;
+  var art = document.getElementById('art');
+  var statusEl = document.getElementById('status');
+  var reduce = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+  function blank() {
+    var g = [];
+    for (var r = 0; r < H; r++) {
+      var row = [];
+      for (var c = 0; c < W; c++) row.push(' ');
+      g.push(row);
+    }
+    return g;
+  }
+  function put(g, r, c, s) {
+    for (var i = 0; i < s.length; i++) {
+      var x = c + i;
+      if (r >= 0 && r < H && x >= 0 && x < W) g[r][x] = s[i];
+    }
+  }
+
+  function draw(g, o) {
+    var cx = 13, dy = o.hop ? -1 : 0;
+    // antenna
+    put(g, 1 + dy, cx, o.happy ? '*' : 'o');
+    put(g, 2 + dy, cx, '|');
+    // body
+    put(g, 3 + dy, cx - 4, '.-~~~~~-.');
+    put(g, 4 + dy, cx - 6, ".'"); put(g, 4 + dy, cx + 5, "'.");
+    put(g, 5 + dy, cx - 7, '/'); put(g, 5 + dy, cx + 7, '\\');
+    put(g, 6 + dy, cx - 7, '|'); put(g, 6 + dy, cx + 7, '|');
+    put(g, 7 + dy, cx - 7, '|'); put(g, 7 + dy, cx + 7, '|');
+    put(g, 8 + dy, cx - 7, '|'); put(g, 8 + dy, cx + 7, '|');
+    put(g, 9 + dy, cx - 7, '\\'); put(g, 9 + dy, cx + 7, '/');
+    put(g, 10 + dy, cx - 6, ".'"); put(g, 10 + dy, cx + 5, "'.");
+    put(g, 11 + dy, cx - 4, "'-~~~~~-'");
+    // feet
+    put(g, 12 + dy, cx - 4, '/'); put(g, 12 + dy, cx - 3, '\\');
+    put(g, 12 + dy, cx + 2, '/'); put(g, 12 + dy, cx + 3, '\\');
+    // face
+    var eyeRow = 7 + dy + o.lookY;
+    var lx = cx - 3 + o.look, rx = cx + 3 + o.look;
+    put(g, eyeRow, lx, o.eyes[0]);
+    put(g, eyeRow, rx, o.eyes[1]);
+    put(g, 8 + dy, cx - 1 + o.look, o.mouth);
+  }
+
+  function render(o) {
+    var g = blank();
+    draw(g, o);
+    var out = '';
+    for (var r = 0; r < H; r++) out += g[r].join('') + (r < H - 1 ? '\n' : '');
+    art.textContent = out;
+  }
+
+  var PHRASES = [
+    'watching',
+    'watching',
+    'watching you',
+    'watching',
+    'blink blink',
+    'watching',
+    'curious',
+    'watching'
+  ];
+  var PHRASE_MS = 3200;
+  var boopUntil = 0;
+  var pointerAt = 0;
+  var look = 0, lookY = 0;
+  var wanderLook = 0, wanderY = 0, wanderAt = 0;
+
+  function setPointer(e) {
+    var x = e.clientX, y = e.clientY;
+    var w = window.innerWidth || 1, h = window.innerHeight || 1;
+    var dx = (x / w) * 2 - 1;
+    var dy = (y / h) * 2 - 1;
+    look = dx < -0.25 ? -1 : dx > 0.25 ? 1 : 0;
+    lookY = dy < -0.2 ? -1 : 0;
+    pointerAt = performance.now();
+  }
+
+  function frame(t) {
+    var boop = t < boopUntil;
+    var idle = t - pointerAt > 2500;
+    if (idle && t > wanderAt) {
+      wanderLook = [-1, 0, 1, 0][Math.floor(Math.random() * 4)];
+      wanderY = Math.random() < 0.35 ? -1 : 0;
+      wanderAt = t + 900 + Math.random() * 1200;
+    }
+    var o = {
+      hop: boop,
+      happy: boop,
+      look: boop ? 0 : (idle ? wanderLook : look),
+      lookY: boop ? 0 : (idle ? wanderY : lookY),
+      eyes: ['o', 'o'],
+      mouth: '_'
+    };
+    if (boop) {
+      o.eyes = ['^', '^'];
+      o.mouth = 'D';
+    } else if ((t % 3600) < 130) {
+      o.eyes = ['-', '-'];
+    }
+    render(o);
+
+    var phraseIdx = Math.floor(t / PHRASE_MS) % PHRASES.length;
+    var dots = boop ? Math.floor((t - (boopUntil - 700)) / 160) % 4 : Math.floor((t % PHRASE_MS) / 320) % 4;
+    var text = boop ? 'boop!' : PHRASES[phraseIdx];
+    statusEl.textContent = text + '.'.repeat(dots);
+  }
+
+  function loop(t) {
+    frame(t);
+    requestAnimationFrame(loop);
+  }
+
+  function boop() {
+    boopUntil = performance.now() + 700;
+    if (reduce) {
+      render({ hop: true, happy: true, look: 0, lookY: 0, eyes: ['^', '^'], mouth: 'D' });
+      statusEl.textContent = 'boop!';
+      setTimeout(function () {
+        render({ hop: false, happy: false, look: 0, lookY: 0, eyes: ['o', 'o'], mouth: '_' });
+        statusEl.textContent = 'watching...';
+      }, 700);
+    }
+  }
+
+  window.addEventListener('pointermove', setPointer);
+  window.addEventListener('pointerdown', function (e) { setPointer(e); boop(); });
+  window.addEventListener('keydown', function (e) {
+    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); boop(); }
+  });
+
+  if (reduce) {
+    render({ hop: false, happy: false, look: 0, lookY: 0, eyes: ['o', 'o'], mouth: '_' });
+    statusEl.textContent = 'watching...';
+  } else {
+    requestAnimationFrame(loop);
+  }
+})();
+</script>
+</body>
+</html>
