@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site version · rafael.pt</title>
+<style>
+  :root { color-scheme: light dark; font: 1rem/1.5 system-ui, sans-serif }
+  main { max-width: 32rem; margin: 15vh auto; padding: 1rem }
+  a { color: inherit }
+  h1 { font-size: 2rem; letter-spacing: -.04em }
+  code { overflow-wrap: anywhere }
+</style>
+<main>
+  <a href="/">rafael.pt</a>
+  <h1>Site version</h1>
+  <div role="status">Reading the deployed version…</div>
+</main>
+<script type="module">
+  const status = document.querySelector('[role=status]')
+  try {
+    const response = await fetch('/release.json?version=' + crypto.randomUUID(), { cache: 'no-store' })
+    if (!response.ok) throw Error()
+    const {version, sha} = await response.json()
+    if (!version || !/^[a-f0-9]{40}$/.test(sha)) throw Error()
+    const commit = document.createElement('code')
+    commit.textContent = sha
+    status.replaceChildren(version, document.createElement('br'), commit)
+  } catch {
+    status.textContent = 'The version is unavailable. Try reloading this page.'
+  }
+</script>
+</html>
