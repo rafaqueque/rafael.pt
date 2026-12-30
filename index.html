@@ -45,12 +45,23 @@
     opacity: 0.55;
     text-transform: uppercase;
   }
+  #link {
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: inherit;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    opacity: 0.75;
+    padding: 0.25rem 0.5rem;
+  }
 </style>
 </head>
 <body>
   <pre id="art" role="img" aria-label="An ASCII cupcake thinking"></pre>
   <div id="status" aria-hidden="true">thinking...</div>
   <div id="hint" aria-hidden="true">tap to boop</div>
+  <a id="link" href="/experiments/">experiments</a>
 <script>
 (function () {
   var W = 25, H = 22;
